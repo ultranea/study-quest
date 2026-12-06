@@ -1,0 +1,5 @@
+.DS_Store
+*.pdf
+node_modules/
+# Optional built-in sample chapter based on copyrighted textbook material: keep it out of the repository
+questions.js
