@@ -9,6 +9,14 @@ const SKILLS = [
   [/bio|science|physic|chem|natuur|scheik|nask|earth/i, "This is science: use 'flow' or 'cycle' for processes, 'formula' for laws and equations, 'term' for definitions, 'sort' and 'match' for classification, 'num' for calculations and 'explain' for why things happen."],
   [/engl|french|frans|german|duits|dutch|neder|spanish|spaans|latin|greek|language|taal|grammar/i, "This is a language subject: use 'match' for vocabulary pairs, 'cloze' and 'chips' for grammar in sentences, 'term' cards for rules with examples, and 'short' questions for translations (accept common alternatives)."]
 ];
+// Language name or code -> two-letter code, so the game can read a chapter in its own language.
+const LANG_NAMES = { english: "en", engels: "en", dutch: "nl", nederlands: "nl", flemish: "nl", french: "fr", francais: "fr", "français": "fr", frans: "fr", german: "de", deutsch: "de", duits: "de", spanish: "es", "español": "es", espanol: "es", spaans: "es", italian: "it", italiano: "it", portuguese: "pt", "português": "pt", polish: "pl", turkish: "tr", swedish: "sv", danish: "da", norwegian: "no", finnish: "fi", greek: "el", arabic: "ar", chinese: "zh", japanese: "ja", korean: "ko", russian: "ru", ukrainian: "uk", hindi: "hi", latin: "la" };
+function langCode(name) {
+  const n = String(name || "").toLowerCase().trim();
+  if (/^[a-z]{2}([-_][a-z]{2})?$/.test(n)) return n.slice(0, 2);
+  for (const k in LANG_NAMES) if (n.includes(k)) return LANG_NAMES[k];
+  return "";
+}
 const subjectSkill = name => (SKILLS.find(([re]) => re.test(name)) || [0, "Use the visual and question types that fit this subject best."])[1];
 const usesMap = name => /geo|aardrijk|topo|hist|gesch/i.test(name);
 
@@ -203,5 +211,5 @@ function assembleChapter(res, cid, subjectId, countries) {
   if (!missions.length) throw { code: "no_missions", message: "The missions could not be built from these pages. Please try again." };
   missions.push({ id: "exam", name: "Final test", page: "All missions", theme: "The Museum Board", artefact: "Golden curator badge", ink: "#e0a100",
     steps: [{ k: "story", text: `The Board wants proof that you've mastered ${plan.title}. Mixed questions from every mission: fill the approval meter to 70% to earn the golden badge!` }] });
-  return { id: cid, subject: subjectId, title: plan.title, pages: plan.pages, goals, missions, questions, content: content.slice(0, 30000), createdAt: Date.now() };
+  return { id: cid, subject: subjectId, title: plan.title, pages: plan.pages, lang: langCode(plan.language) || "", goals, missions, questions, content: content.slice(0, 30000), createdAt: Date.now() };
 }

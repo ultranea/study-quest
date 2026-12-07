@@ -370,7 +370,7 @@ function sayState(btn, playing) {
   btn.title = playing ? "Stop reading" : btn.dataset.label;
 }
 // Speaker buttons are play/stop toggles: pressing the one that is reading stops it.
-function speak(text, btn) {
+function speak(text, btn, forceLang) {
   if (btn && speakingBtn === btn) { stopSpeak(); return; }
   // Mute is a lasting, app-wide switch: while muted nothing speaks, not even a Play button.
   if (!voiceOn()) { stopSpeak(); if (btn) nudgeVoice(); return; }
@@ -378,8 +378,51 @@ function speak(text, btn) {
   const token = ++speakToken;
   if (btn) { speakingBtn = btn; sayState(btn, true); }
   const done = () => { if (token !== speakToken) return; sayState(speakingBtn, false); speakingBtn = null; };
-  if (tts) { tts.speak(String(text).slice(0, 1900)).then(done, done); return; }
-  if ("speechSynthesis" in window) { const u = new SpeechSynthesisUtterance(text); u.onend = u.onerror = done; speechSynthesis.speak(u); } else done();
+  const lang = forceLang || chLang(speechCh), sel = P.opt.voice || "", rate = P.opt.rate || 1;
+  if (tts) {
+    const o = { rate, language: lang }; if (sel.startsWith("claude:") && sel.length > 7) o.voice = sel.slice(7);
+    tts.speak(String(text).slice(0, 1900), o).then(done, done); return;
+  }
+  if ("speechSynthesis" in window) {
+    const u = new SpeechSynthesisUtterance(text); u.lang = lang; u.rate = rate;
+    const v = pickVoice(lang, sel); if (v) u.voice = v;
+    u.onend = u.onerror = done; speechSynthesis.speak(u);
+  } else done();
+}
+// ---------- voices: Claude's natural voice when this view offers it, else the most natural voice on this device
+let speechCh = null;
+const STOPW = { en: ["the", "and", "is", "of", "to", "in", "that", "it", "with", "are", "you"], nl: ["de", "het", "een", "en", "van", "is", "dat", "niet", "met", "zijn", "je"], fr: ["le", "la", "les", "et", "est", "des", "une", "que", "dans", "pas", "vous"], de: ["der", "die", "und", "das", "ist", "nicht", "mit", "ein", "zu", "von", "du"], es: ["el", "la", "los", "y", "es", "que", "en", "una", "por", "las", "no"] };
+function guessLang(text) {
+  const w = norm(text).split(" "); let best = "en", bs = 0;
+  for (const [l, ws] of Object.entries(STOPW)) { const sc = w.filter(x => ws.includes(x)).length; if (sc > bs) { bs = sc; best = l; } }
+  return best;
+}
+function chLang(ch) {
+  if (!ch) return "en";
+  if (!ch._lang) ch._lang = ch.lang || guessLang(ch.missions.flatMap(m => m.steps.map(st => st.text || "")).join(" ").slice(0, 4000));
+  return ch._lang;
+}
+const voiceScore = v => (/natural|neural/i.test(v.name) ? 50 : 0) + (/premium|enhanced|siri/i.test(v.name) ? 30 : 0) + (/online/i.test(v.name) ? 20 : 0) + (/google/i.test(v.name) ? 15 : 0) + (v.localService ? 0 : 5) - (/compact|espeak|robot|novelty|bad news|bells|bubbles|cellos|whisper|zarvox|trinoids|boing|jester|organ|superstar|wobble|albert|bahh/i.test(v.name) ? 60 : 0);
+function deviceVoices(lang) {
+  if (!("speechSynthesis" in window)) return [];
+  return speechSynthesis.getVoices().filter(v => (v.lang || "").toLowerCase().startsWith(lang)).sort((a, b) => voiceScore(b) - voiceScore(a));
+}
+function pickVoice(lang, sel) {
+  const vs = deviceVoices(lang);
+  if (sel.startsWith("browser:")) { const v = vs.find(x => x.voiceURI === sel.slice(8)); if (v) return v; }
+  return vs[0] || null;
+}
+if ("speechSynthesis" in window) speechSynthesis.onvoiceschanged = () => { const el = $("#oVoice"); if (el) el.innerHTML = voiceOptions(); };
+const VOICE_TEST = { en: "Hi, I'm Mira. This is how I sound when I read your lessons.", nl: "Hoi, ik ben Mira. Zo klink ik als ik je lessen voorlees.", fr: "Bonjour, je suis Mira. Voici ma voix quand je lis tes leçons.", de: "Hallo, ich bin Mira. So klinge ich, wenn ich deine Lektionen vorlese.", es: "Hola, soy Mira. Así sueno cuando leo tus lecciones." };
+const settingsLang = () => chLang(curCh()) || "en";
+function voiceOptions() {
+  const sel = P.opt.voice || "", lang = settingsLang(), o = (v, l) => `<option value="${esc(v)}" ${v === sel ? "selected" : ""}>${esc(l)}</option>`;
+  let h = o("", "Best available (automatic)");
+  // Where Claude's voice is offered, only Claude's voices are listed; device voices are the fallback for views without it.
+  if (tts) return o("", "Claude: your default voice") + ["buttery", "airy", "glassy", "rounded"].map(n => o("claude:" + n, "Claude: " + n[0].toUpperCase() + n.slice(1))).join("");
+  const dv = deviceVoices(lang).slice(0, 12);
+  if (dv.length) h += `<optgroup label="This device's voices">${dv.map(v => o("browser:" + v.voiceURI, v.name + (voiceScore(v) >= 30 && !/natural/i.test(v.name) ? " (natural)" : ""))).join("")}</optgroup>`;
+  return h;
 }
 function stopSpeak() { speakToken++; try { tts ? tts.stop() : speechSynthesis.cancel(); } catch (e) {} sayState(speakingBtn, false); speakingBtn = null; }
 const SPK = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12"/></svg>';
@@ -590,6 +633,10 @@ function settingsPanel() {
     <label class="toggle"><input type="checkbox" id="oNarr" ${P.opt.narr ? "checked" : ""}> Mira reads lessons aloud</label>
     <label class="toggle"><input type="checkbox" id="oSpeak" ${P.opt.speak ? "checked" : ""}> Read feedback aloud</label>
     <label class="toggle"><input type="checkbox" id="oSfx" ${P.opt.sfx ? "checked" : ""}> Sound effects</label>
+    <div class="field"><label for="oVoice">Mira's voice</label><select id="oVoice">${voiceOptions()}</select></div>
+    <div class="field"><label for="oRate">Speed: <span id="oRateV">${(P.opt.rate || 1).toFixed(2).replace(/0$/, "")}×</span></label><input type="range" id="oRate" min="0.8" max="1.3" step="0.05" value="${P.opt.rate || 1}" style="accent-color:var(--sea)"></div>
+    <div class="row"><button class="say" id="oTest" type="button" aria-label="Test the voice">${LISTEN}</button><span class="note">Test the voice</span></div>
+    <p class="note">${tts ? "Claude's natural voice is used. You can pick another Claude voice above." : "Claude's natural voice isn't available here (for example in the installed app's own window), so your computer's voices are used. 'Best available' picks the most natural one; voices marked (natural) sound best. For Claude's voice, open the game in the Claude app's main window or in Chrome or Edge."}</p>
     <button class="btn" id="tutBtn" type="button" style="margin:8px 0">Show the tour again</button>
     <p class="note">${esc(notes)}</p></div>`;
 }
@@ -598,6 +645,10 @@ function wireSettings() {
   $("#oSpeak").onchange = e => { P.opt.speak = e.target.checked; if (!e.target.checked) stopSpeak(); save(); setVoiceButtons(); };
   $("#oSfx").onchange = e => { P.opt.sfx = e.target.checked; save(); SFX.tap(); };
   $("#tutBtn").onclick = () => startTour();
+  $("#oVoice").onchange = e => { P.opt.voice = e.target.value; save(); stopSpeak(); };
+  $("#oRate").oninput = e => { P.opt.rate = +e.target.value; $("#oRateV").textContent = P.opt.rate.toFixed(2).replace(/0$/, "") + "×"; };
+  $("#oRate").onchange = () => save();
+  $("#oTest").onclick = e => { const l = settingsLang(); speak(VOICE_TEST[l] || VOICE_TEST.en, e.currentTarget, VOICE_TEST[l] ? l : "en"); };
 }
 function viewLibrary() {
   $("#view").innerHTML = `<div class="lib"><div><h2 class="title2">Museum wings</h2>${subjects().length ? "" : `<div class="guide">${miraSVG()}<div class="bubble">Welcome! The museum is still empty. Create your first subject, then add a chapter by uploading photos of your book pages.</div></div>`}<div class="wings">${subjects().map(s => {
@@ -819,7 +870,7 @@ function openMission(mid) {
 
 // ================= LEARN phase =================
 let LS = null;
-function startLearn(ch, mid) { LS = { ch, mid, i: 0 }; R = null; show("game"); setCombo(0); setMute(); learnStep(); }
+function startLearn(ch, mid) { speechCh = ch; LS = { ch, mid, i: 0 }; R = null; show("game"); setCombo(0); setMute(); learnStep(); }
 function learnStep() {
   stopSpeak();
   const m = LS.ch.mById[LS.mid], st = m.steps[LS.i];
@@ -930,7 +981,7 @@ function record(q, correct, gain) {
   return { g, mult };
 }
 function render(q) {
-  const qch = LIB.chapters[q._c], m = qch.mById[q.st] || qch.missions[0], it = R.items[R.i]; R.mapReveal = null;
+  const qch = LIB.chapters[q._c], m = qch.mById[q.st] || qch.missions[0], it = R.items[R.i]; R.mapReveal = null; speechCh = qch;
   const total = R.items.filter(x => !x.retry).length;
   const boss = R.mid === "exam" ? `<div class="board">Board approval <div class="bar"><i style="width:${Math.round(R.right / Math.max(1, total) * 100)}%"></i></div></div>` : "";
   let body = "";
@@ -1142,7 +1193,7 @@ function tourShow() {
   if ($("#tPlay")) $("#tPlay").onclick = () => endTour(true);
   requestAnimationFrame(tourPlace);
   ($("#tNext") || $("#tPlay")).focus({ preventScroll: true });
-  if (P.opt.narr) speak(st.title + ". " + st.text + (st.tips ? " " + st.tips.join(". ") + "." : ""));
+  if (P.opt.narr) speak(st.title + ". " + st.text + (st.tips ? " " + st.tips.join(". ") + "." : ""), null, "en");
 }
 function tourPlace() {
   if (tourI < 0) return;
