@@ -87,7 +87,9 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px soli
 .combo{font:700 17px Fredoka;color:var(--coral);min-width:64px;text-align:right;transition:transform .2s}
 .combo.bump{transform:scale(1.4)}
 .mute{width:44px;height:44px;border-radius:12px;border:2px solid var(--line);background:var(--card);display:grid;place-items:center;flex:none}.mute[aria-pressed=true]{color:var(--bad)}
-.voicebtn{border:0;color:#fff;cursor:pointer;min-height:40px}.voicebtn[aria-pressed=true]{background:rgba(255,255,255,.28)}
+.voicebtn{border:0;color:#fff;cursor:pointer;min-height:40px}
+body.muted .say{opacity:.4}body.muted .say:hover{opacity:.6}
+.nudge{animation:nudge .45s 3}@keyframes nudge{50%{transform:scale(1.18);box-shadow:0 0 0 6px var(--sun)}}.voicebtn[aria-pressed=true]{background:rgba(255,255,255,.28)}
 .phase{display:inline-flex;gap:8px;align-items:center;font:600 15px Fredoka;color:var(--sea);margin:6px 0 10px}
 :root[data-theme=dark] .phase{color:#6fd3cf}@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .phase{color:#6fd3cf}}
 .guide{display:flex;gap:14px;align-items:flex-end;margin:20px 0}
@@ -369,6 +371,8 @@ function sayState(btn, playing) {
 // Speaker buttons are play/stop toggles: pressing the one that is reading stops it.
 function speak(text, btn) {
   if (btn && speakingBtn === btn) { stopSpeak(); return; }
+  // Mute is a lasting, app-wide switch: while muted nothing speaks, not even a Play button.
+  if (!voiceOn()) { stopSpeak(); if (btn) nudgeVoice(); return; }
   stopSpeak();
   const token = ++speakToken;
   if (btn) { speakingBtn = btn; sayState(btn, true); }
@@ -518,9 +522,13 @@ $("#quit").onclick = () => { if (R && R.mid === "review") go("library"); else go
 const VOICE = on => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/>${on ? '<path d="M16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12"/>' : '<path d="M16 9l6 6M22 9l-6 6"/>'}</svg>`;
 const voiceOn = () => P.opt.narr || P.opt.speak;
 // One switch for Mira's voice (lesson narration, the tour and spoken feedback). Sound effects keep their own button.
+function nudgeVoice() {
+  for (const id of ["#voiceBtn", "#hVoice", "#tVoice"]) { const b = $(id); if (!b || !b.offsetParent) continue; b.classList.remove("nudge"); void b.offsetWidth; b.classList.add("nudge"); setTimeout(() => b.classList.remove("nudge"), 1300); }
+}
 function setVoiceButtons() {
-  const on = voiceOn(), label = on ? "Mute Mira's voice" : "Turn Mira's voice on";
-  for (const id of ["#voiceBtn", "#hVoice", "#tVoice"]) { const b = $(id); if (!b) continue; b.innerHTML = VOICE(on) + (id === "#hVoice" ? `<span>${on ? "Voice on" : "Voice off"}</span>` : ""); b.setAttribute("aria-label", label); b.title = label; b.setAttribute("aria-pressed", String(!on)); }
+  const on = voiceOn(), label = on ? "Mute Mira's voice" : "Unmute Mira's voice";
+  document.body.classList.toggle("muted", !on);
+  for (const id of ["#voiceBtn", "#hVoice", "#tVoice"]) { const b = $(id); if (!b) continue; b.innerHTML = VOICE(on) + (id === "#hVoice" ? `<span>${on ? "Mute voice" : "Unmute voice"}</span>` : ""); b.setAttribute("aria-label", label); b.title = label; b.setAttribute("aria-pressed", String(!on)); }
 }
 function toggleVoice() {
   if (voiceOn()) { P.opt.voicePrev = { narr: P.opt.narr, speak: P.opt.speak }; P.opt.narr = false; P.opt.speak = false; stopSpeak(); }
