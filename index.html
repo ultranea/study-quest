@@ -637,23 +637,36 @@ function viewAdd() {
   const A = addState, can = sample && sampleLimits && sampleLimits.images;
   if (A.phase === "pick") {
     $("#view").innerHTML = `<div class="addbox"><h2 class="title2">Add book pages</h2>
-      <p>Upload photos or scans of one section of your book, in page order. Claude reads them and builds a new chapter: missions with a lesson, interactive checks and a challenge, using the building blocks that fit the subject (worked examples for maths, timelines for history, maps for geography, matching for vocabulary, and more).</p>
+      <p>Upload photos, scans or a PDF of one section of your book, in page order. Claude reads them and builds a new chapter: missions with a lesson, interactive checks and a challenge, using the building blocks that fit the subject (worked examples for maths, timelines for history, maps for geography, matching for vocabulary, and more).</p>
       ${can ? "" : `<p class="err">Building chapters needs Claude with image reading, which is available when you open this game in the Claude app while signed in.</p>`}
       ${canWrite === false ? `<p class="err">You can play, but only people the owner gave edit access can add chapters to this game.</p>` : ""}
       <div class="field"><label for="aSub">Subject</label><select id="aSub">${subjects().map(s => `<option value="${esc(s.id)}" ${s.id === A.sid ? "selected" : ""}>${esc(s.name)}</option>`).join("")}<option value="__new" ${A.sid === "__new" ? "selected" : ""}>+ New subject…</option></select></div>
       <div id="newSubBox" ${A.sid === "__new" ? "" : "hidden"}><div class="field"><label for="aName">New subject name</label><input type="text" id="aName" maxlength="40" placeholder="e.g. History, Maths, Biology" value="${esc(A.newName)}"></div>
         <div class="field"><label>Colour</label><div class="swatches">${SWATCH.map(c => `<button type="button" data-col="${c}" aria-pressed="${c === A.newColor}" style="background:${c}" aria-label="Colour ${c}"></button>`).join("")}</div></div></div>
       <div class="field"><label for="aHint">Chapter name (optional)</label><input type="text" id="aHint" maxlength="80" placeholder="Leave empty and Claude uses the book's title" value="${esc(A.hint)}"></div>
-      <label class="drop" id="drop"><input type="file" id="aFiles" multiple accept="${esc((sampleLimits && sampleLimits.images && sampleLimits.images.mediaTypes || ["image/jpeg", "image/png", "image/webp"]).join(","))}">
-        <span class="plus">+</span><b>Choose page photos</b><span class="note">or drop them here · JPEG, PNG or WebP</span></label>
+      <label class="drop" id="drop"><input type="file" id="aFiles" multiple accept="${esc([...(sampleLimits && sampleLimits.images && sampleLimits.images.mediaTypes || ["image/jpeg", "image/png", "image/webp"]), "application/pdf", ".pdf"].join(","))}" ${A.busy ? "disabled" : ""}>
+        <span class="plus">+</span><b>Choose page photos or a PDF</b><span class="note">or drop them here · JPEG, PNG, WebP or PDF</span></label>
+      ${A.busy ? `<p class="status" role="status" style="font-weight:700">${esc(A.busy)}</p>` : ""}
       <div class="thumbs" id="thumbs">${A.urls.map((u, i) => `<div class="thumb"><img src="${u}" alt="Page ${i + 1}"><b>${i + 1}</b><button type="button" data-rm="${i}" aria-label="Remove page ${i + 1}">×</button></div>`).join("")}</div>
       <p class="err" id="aErr">${esc(A.error)}</p>
-      <div class="actions"><button class="btn go" id="aBuild" ${can && A.files.length ? "" : "disabled"}>Build my chapter</button><button class="btn ghost" id="aCancel">Cancel</button><span class="status">${A.files.length} page${A.files.length === 1 ? "" : "s"}</span></div></div>`;
+      <div class="actions"><button class="btn go" id="aBuild" ${can && A.files.length && !A.busy ? "" : "disabled"}>Build my chapter</button><button class="btn ghost" id="aCancel">Cancel</button><span class="status">${A.files.length} page${A.files.length === 1 ? "" : "s"}</span></div></div>`;
     $("#aSub").onchange = e => { A.sid = e.target.value; $("#newSubBox").hidden = A.sid !== "__new"; };
     $("#aName") && ($("#aName").oninput = e => A.newName = e.target.value);
     $("#aHint").oninput = e => A.hint = e.target.value;
     $("#view").querySelectorAll("[data-col]").forEach(b => b.onclick = () => { A.newColor = b.dataset.col; $("#view").querySelectorAll("[data-col]").forEach(x => x.setAttribute("aria-pressed", x === b)); });
-    const addFiles = fl => { for (const f of fl) { if (!/^image\//.test(f.type)) continue; A.files.push(f); A.urls.push(URL.createObjectURL(f)); } A.error = ""; viewAdd(); };
+    const addFiles = async fl => {
+      if (A.busy) return;
+      const list = [...fl]; A.error = "";
+      for (const f of list) {
+        if (/^image\//.test(f.type)) { A.files.push(f); A.urls.push(URL.createObjectURL(f)); continue; }
+        if (f.type === "application/pdf" || /\.pdf$/i.test(f.name)) {
+          try { await addPdf(A, f); } catch (e) { A.error = e && e.name === "PasswordException" ? `"${f.name}" is password-protected. Remove the password and try again.` : `"${f.name}" couldn't be read as a PDF${e && e.message ? " (" + e.message + ")" : ""}.`; }
+          A.busy = ""; continue;
+        }
+        A.error = `"${f.name}" isn't a photo or a PDF, so it was skipped.`;
+      }
+      if (cur.view === "add" && A.phase === "pick") viewAdd();
+    };
     $("#aFiles").onchange = e => addFiles(e.target.files);
     const drop = $("#drop");
     drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); }; drop.ondragleave = () => drop.classList.remove("over");
@@ -681,6 +694,61 @@ function viewAdd() {
     $("#aPlay").onclick = () => { addState = null; go("chapter", c.subject, c.id); };
     $("#aMore").onclick = () => { const sid = c.subject; addState = null; cur.sid = sid; go("add", sid); };
   }
+}
+
+// ---------- PDF support: each chosen page becomes a JPEG image, rendered in the browser with PDF.js (bundled).
+let pdfJsP = null;
+function loadPdfJs() {
+  if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+  return pdfJsP || (pdfJsP = new Promise((res, rej) => {
+    const sc = document.createElement("script"); sc.src = "pdf.min.js";
+    sc.onload = () => { if (!window.pdfjsLib) { pdfJsP = null; return rej(new Error("the PDF reader didn't start")); } window.pdfjsLib.GlobalWorkerOptions.workerSrc = "pdf.worker.min.js"; res(window.pdfjsLib); };
+    sc.onerror = () => { pdfJsP = null; rej(new Error("the PDF reader couldn't load")); };
+    document.head.appendChild(sc);
+  }));
+}
+const PDF_MAX = 30;
+function askPdfRange(name, n) {
+  return new Promise(resolve => {
+    const def = Math.min(n, 10);
+    modal(`<h2>Which pages?</h2><p>"${esc(name)}" has ${n} pages. Choose the pages of this one chapter (at most ${PDF_MAX}).</p>
+      <div class="row" style="justify-content:center;margin-top:12px"><label class="field" style="margin:0">From page<input type="number" id="pFrom" min="1" max="${n}" value="1" style="width:110px;font:inherit;font-size:17px;padding:10px;border:2px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink)"></label>
+      <label class="field" style="margin:0">To page<input type="number" id="pTo" min="1" max="${n}" value="${def}" style="width:110px;font:inherit;font-size:17px;padding:10px;border:2px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink)"></label></div>
+      <p class="err" id="pErr"></p><div class="row"><button class="btn go" id="pOk">Add these pages</button><button class="btn ghost" id="pNo">Cancel</button></div>`);
+    $("#pFrom").focus();
+    $("#pNo").onclick = () => { closeModal(); resolve(null); };
+    $("#pOk").onclick = () => {
+      const a = Math.floor(+$("#pFrom").value), b = Math.floor(+$("#pTo").value);
+      if (!(a >= 1 && b <= n && a <= b)) { $("#pErr").textContent = `Choose pages between 1 and ${n}, with "from" before "to".`; return; }
+      if (b - a + 1 > PDF_MAX) { $("#pErr").textContent = `That's ${b - a + 1} pages. Choose at most ${PDF_MAX}: one chapter at a time works best.`; return; }
+      closeModal(); resolve([a, b]);
+    };
+  });
+}
+async function addPdf(A, file) {
+  const show = t => { A.busy = t; if (cur.view === "add" && A.phase === "pick") viewAdd(); };
+  show(`Opening "${file.name}"…`);
+  const lib = await loadPdfJs();
+  const doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+  try {
+    const n = doc.numPages;
+    const range = n <= 12 ? [1, n] : await askPdfRange(file.name, n);
+    if (!range) return;
+    const base = file.name.replace(/\.pdf$/i, "");
+    for (let p = range[0]; p <= range[1]; p++) {
+      show(`Turning PDF pages into images: page ${p - range[0] + 1} of ${range[1] - range[0] + 1}…`);
+      const page = await doc.getPage(p), v1 = page.getViewport({ scale: 1 });
+      const vp = page.getViewport({ scale: Math.min(3, 1800 / Math.max(v1.width, v1.height)) });
+      const cv = document.createElement("canvas"); cv.width = Math.ceil(vp.width); cv.height = Math.ceil(vp.height);
+      const cx = cv.getContext("2d"); cx.fillStyle = "#fff"; cx.fillRect(0, 0, cv.width, cv.height);
+      await page.render({ canvasContext: cx, viewport: vp }).promise;
+      const blob = await new Promise(r => cv.toBlob(r, "image/jpeg", .9));
+      if (!blob) throw new Error("a page couldn't be turned into an image");
+      const img = new File([blob], `${base} p${p}.jpg`, { type: "image/jpeg" });
+      A.files.push(img); A.urls.push(URL.createObjectURL(img));
+      page.cleanup();
+    }
+  } finally { doc.destroy(); }
 }
 async function downscale(file) {
   try {
@@ -1025,7 +1093,7 @@ const TOUR = [
   { view: "library", target: ".wing[data-s='example-science']", title: "Try the free example", text: "The Science wing has a ready-made chapter about our Solar System. Play it any time to see how lessons, challenges, stars and exhibits work." },
   { view: "library", target: "#newSub", title: "Add your own subjects", text: "Make a wing for each school subject: History, Maths, Biology, French… Each wing holds the chapters you add from your own book." },
   { view: "add", target: "#aSub", title: "Step 1 · Choose the subject", text: "When you add a chapter, pick the subject it belongs to, or create a new one right here. You can also give the chapter a name, or let Claude use the book's title." },
-  { view: "add", target: "#drop", title: "Step 2 · Upload photos of your book", text: "Choose or drop photos or scans of ONE section of your book, in page order.", tips: ["Lay the book flat in good light, with no shadows or glare", "Fit the whole page in the photo, text sharp and straight", "2 to 10 pages per chapter works best", "Your own notes in the margins are ignored"] },
+  { view: "add", target: "#drop", title: "Step 2 · Upload photos of your book", text: "Choose or drop photos, scans or a PDF of ONE section of your book, in page order.", tips: ["Lay the book flat in good light, with no shadows or glare", "Fit the whole page in the photo, text sharp and straight", "From a PDF, pick just the pages of this chapter", "2 to 10 pages per chapter works best"] },
   { view: "add", target: "#aBuild", title: "Step 3 · Let Claude build it", text: "Press Build and Claude reads your pages, splits them into missions, and writes a lesson and a challenge for each. It takes a few minutes: keep the page open. Then press Play!" },
   { view: "library", target: ".daily", title: "Come back every day", text: "Questions you miss come back here, just before you'd forget them. A few minutes a day keeps everything fresh, across all your subjects." },
   { view: "library", target: "#tutBtn", title: "You're ready!", text: "You can replay this tour here in Settings. Shall we start with the free example?", final: true }

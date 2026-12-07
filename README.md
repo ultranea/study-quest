@@ -30,7 +30,7 @@ It runs as a [Claude artifact](https://claude.ai): Claude reads uploaded book pa
 
 ## Adding subjects and chapters
 
-In the game, choose **New subject** or **Add a chapter from book pages**, then upload photos or scans of one section of the book. `builder.js` builds the chapter in three stages:
+In the game, choose **New subject** or **Add a chapter from book pages**, then upload photos, scans or a PDF of one section of the book. PDF pages are turned into images in the browser with PDF.js; for a PDF with more than 12 pages you choose the page range (at most 30). `builder.js` builds the chapter in three stages:
 
 1. **Read:** Claude turns the page images into a faithful study text, in batches.
 2. **Plan:** Claude splits that text into 2–5 missions plus a final test.
@@ -47,6 +47,7 @@ Every step and question Claude returns is checked and cleaned before the game us
 | `visuals.js` | Mira, exhibit drawings and the generic visual blocks used on lesson cards |
 | `example.js` | The free example chapter, *Our Solar System* |
 | `geo.js` | Bundled map libraries: d3-array, d3-geo, topojson-client |
+| `pdf.min.js`, `pdf.worker.min.js` | Bundled [PDF.js](https://mozilla.github.io/pdf.js/) 3.11.174, loaded only when a PDF is uploaded |
 | `countries-110m.json` | World country shapes for the map questions |
 
 ## Platform features used
@@ -62,6 +63,6 @@ The page uses the Claude artifact runtime (`window.claude.use(...)`). Each featu
 
 The code is released under the [MIT License](LICENSE).
 
-Bundled third-party files keep their own licences: the map libraries in `geo.js` (d3-array, d3-geo and topojson-client, all ISC) and the world map data (world-atlas, ISC, built from public-domain Natural Earth data). Their licence texts are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Bundled third-party files keep their own licences: the map libraries in `geo.js` (d3-array, d3-geo and topojson-client, all ISC), PDF.js (Apache License 2.0) and the world map data (world-atlas, ISC, built from public-domain Natural Earth data). Their licence texts are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 Book pages you upload, and chapters generated from them, remain subject to the textbook publisher's copyright. Use them for your own study and don't publish them.
