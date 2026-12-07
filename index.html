@@ -88,6 +88,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px soli
 .combo.bump{transform:scale(1.4)}
 .mute{width:44px;height:44px;border-radius:12px;border:2px solid var(--line);background:var(--card);display:grid;place-items:center;flex:none}.mute[aria-pressed=true]{color:var(--bad)}
 .voicebtn{border:0;color:#fff;cursor:pointer;min-height:40px}
+.voicetip{background:light-dark(#fff6dd,#2c2510);border-radius:12px;padding:10px 12px;font-size:14px;margin:8px 0}
 body.muted .say{opacity:.4}body.muted .say:hover{opacity:.6}
 .nudge{animation:nudge .45s 3}@keyframes nudge{50%{transform:scale(1.18);box-shadow:0 0 0 6px var(--sun)}}.voicebtn[aria-pressed=true]{background:rgba(255,255,255,.28)}
 .phase{display:inline-flex;gap:8px;align-items:center;font:600 15px Fredoka;color:var(--sea);margin:6px 0 10px}
@@ -337,7 +338,7 @@ cap("dictation").then(d => { dict = d; if (d) wireDict(); refresh(); });
 cap("tts").then(t => { tts = t; refresh(); });
 let libNote = "";
 Promise.all([cap("db"), cap("user")]).then(async ([d, u]) => {
-  if (!d) { loadLocalLib(); libNote = "Your added chapters are kept in this browser only."; refresh(); return; }
+  if (!d) { loadLocalLib(); libNote = "Your added chapters are kept in this browser only."; refresh(); tryResume(true); return; }
   db = d;
   try { canWrite = u ? await u.can("data.write") : null; } catch (e) {}
   try {
@@ -346,7 +347,7 @@ Promise.all([cap("db"), cap("user")]).then(async ([d, u]) => {
   } catch (e) {}
   const timer = setTimeout(() => { libNote = "The library can't be reached yet; showing what's available."; refresh(); }, 10000);
   d.collection("subjects").onSnapshot(snap => { clearTimeout(timer); libNote = ""; const s = builtinSubjects(); snap.docs.forEach(x => { const v = x.data(); if (v && typeof v.name === "string") s[x.id] = { id: x.id, name: String(v.name).slice(0, 40), color: SWATCH.includes(v.color) ? v.color : SWATCH[1], createdAt: +v.createdAt || 0 }; }); LIB.subjects = s; refresh(); }, () => {});
-  d.collection("chapters").onSnapshot(snap => { clearTimeout(timer); const c = builtinChapters(); snap.docs.forEach(x => { const v = x.data(); if (v && Array.isArray(v.missions) && Array.isArray(v.questions)) c[x.id] = JSON.parse(JSON.stringify(Object.assign({}, v, { id: x.id }))); }); LIB.chapters = c; reindex(); refresh(); }, () => {});
+  d.collection("chapters").onSnapshot(snap => { clearTimeout(timer); const c = builtinChapters(); snap.docs.forEach(x => { const v = x.data(); if (v && Array.isArray(v.missions) && Array.isArray(v.questions)) c[x.id] = JSON.parse(JSON.stringify(Object.assign({}, v, { id: x.id }))); }); LIB.chapters = c; reindex(); refresh(); tryResume(!snap.metadata.fromCache); }, () => tryResume(true));
 });
 function loadLocalLib() { try { const l = JSON.parse(localStorage.getItem("studyLibrary") || "null"); if (l) { Object.assign(LIB.subjects, l.subjects || {}); Object.assign(LIB.chapters, l.chapters || {}); reindex(); } } catch (e) {} }
 function saveLocalLib() { const own = o => Object.fromEntries(Object.entries(o).filter(([k, v]) => !v.builtin)); try { localStorage.setItem("studyLibrary", JSON.stringify({ subjects: own(LIB.subjects), chapters: own(LIB.chapters) })); } catch (e) { throw { message: "This browser has no room to keep the chapter." }; } }
@@ -560,7 +561,38 @@ function wireVisMaps(root) { root.querySelectorAll(".gv-map").forEach(el => { le
 // ================= navigation =================
 let cur = { view: "library", sid: null, cid: null };
 function show(id) { $("#home").style.display = id === "home" ? "block" : "none"; $("#game").style.display = id === "game" ? "block" : "none"; window.scrollTo(0, 0); }
-function go(view, sid, cid) { stopSpeak(); if (micOn) dict.stop().catch(() => {}); R = null; LS = null; cur = { view, sid: sid ?? cur.sid, cid: cid ?? cur.cid }; show("home"); renderHome(); }
+function go(view, sid, cid) { pendingSpot = null; stopSpeak(); if (micOn) dict.stop().catch(() => {}); R = null; LS = null; cur = { view, sid: sid ?? cur.sid, cid: cid ?? cur.cid }; show("home"); renderHome(); saveSpot(); }
+// ---------- continue where you left off: the current screen, lesson step or challenge question is kept in this browser
+const SPOT_KEY = "studyQuestSpot";
+function saveSpot(answered) {
+  const sp = { at: Date.now(), view: cur.view === "add" ? (LIB.subjects[cur.sid] ? "subject" : "library") : cur.view, sid: cur.sid, cid: cur.cid };
+  if (LS) Object.assign(sp, { mode: "learn", ch: LS.ch.id, mid: LS.mid, i: LS.i });
+  else if (R) Object.assign(sp, { mode: "challenge", ch: R.ch ? R.ch.id : null, mid: R.mid, items: R.items.map(x => [x.id, x.retry ? 1 : 0]), i: R.i + (answered ? 1 : 0), right: R.right, total: R.total, xp: R.xp, missed: R.missed, combo: R.combo, best: R.best, rank0: R.rank0 });
+  try { localStorage.setItem(SPOT_KEY, JSON.stringify(sp)); } catch (e) {}
+}
+let pendingSpot = null;
+try { const sp = JSON.parse(localStorage.getItem(SPOT_KEY) || "null"); if (sp && Date.now() - sp.at < 24 * 3600e3) pendingSpot = sp; } catch (e) {}
+// Called at start and whenever chapters arrive; final = the library is fully loaded, so a missing chapter is really gone.
+function tryResume(final) {
+  const sp = pendingSpot; if (!sp) return;
+  const need = sp.mode ? sp.ch : (sp.view === "chapter" ? sp.cid : null);
+  if (need && !LIB.chapters[need]) { if (final) { pendingSpot = null; } return; }
+  if (sp.view === "subject" && !LIB.subjects[sp.sid] && !final) return;
+  pendingSpot = null;
+  if (tourI >= 0) endTour(false);
+  cur = { view: sp.view || "library", sid: sp.sid, cid: sp.cid };
+  const ch = sp.ch ? LIB.chapters[sp.ch] : null;
+  if (sp.mode === "learn" && ch && ch.mById[sp.mid]) return startLearn(ch, sp.mid, Math.max(0, Math.min(sp.i | 0, ch.mById[sp.mid].steps.length - 1)));
+  if (sp.mode === "challenge" && Array.isArray(sp.items)) {
+    const items = sp.items.filter(x => byId[x[0]]).map(x => ({ id: x[0], retry: !!x[1] }));
+    if (items.length) {
+      stopSpeak(); LS = null;
+      R = { ch: ch || null, mid: sp.mid, items, i: Math.min(sp.i | 0, items.length), right: sp.right | 0, total: sp.total | 0, xp: sp.xp | 0, missed: Array.isArray(sp.missed) ? sp.missed.filter(id => byId[id]) : [], combo: sp.combo | 0, best: sp.best | 0, rank0: sp.rank0 || rankOf(P.xp)[0] };
+      show("game"); setMute(); setCombo(R.combo); return nextQ();
+    }
+  }
+  show("home"); renderHome();
+}
 function refresh() { if ($("#home").style.display !== "none" && cur.view !== "add") renderHome(); else if (cur.view === "add") renderHud(); }
 $("#quit").onclick = () => { if (R && R.mid === "review") go("library"); else go("chapter"); };
 const VOICE = on => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/>${on ? '<path d="M16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12"/>' : '<path d="M16 9l6 6M22 9l-6 6"/>'}</svg>`;
@@ -637,6 +669,7 @@ function settingsPanel() {
     <div class="field"><label for="oRate">Speed: <span id="oRateV">${(P.opt.rate || 1).toFixed(2).replace(/0$/, "")}×</span></label><input type="range" id="oRate" min="0.8" max="1.3" step="0.05" value="${P.opt.rate || 1}" style="accent-color:var(--sea)"></div>
     <div class="row"><button class="say" id="oTest" type="button" aria-label="Test the voice">${LISTEN}</button><span class="note">Test the voice</span></div>
     <p class="note">${tts ? "Claude's natural voice is used. You can pick another Claude voice above." : "Claude's natural voice isn't available here (for example in the installed app's own window), so your computer's voices are used. 'Best available' picks the most natural one; voices marked (natural) sound best. For Claude's voice, open the game in the Claude app's main window or in Chrome or Edge."}</p>
+    ${!tts && !deviceVoices(settingsLang()).some(v => voiceScore(v) >= 30) ? `<div class="voicetip"><b>No natural-sounding voice found on this computer.</b> ${/Mac|iPhone|iPad/.test(navigator.userAgent) ? "On a Mac: open System Settings → Accessibility → Spoken Content → System voice → Manage Voices, and download a voice marked Enhanced or Premium for your language (Siri voices sound best). Then restart the app and choose it above." : /Windows/.test(navigator.userAgent) ? "On Windows: open Settings → Time & language → Speech → Add voices, and add a voice for your language. Then restart the app and choose it above." : "Install a higher-quality voice for your language in your system's speech or accessibility settings, then restart the app and choose it above."}</div>` : ""}
     <button class="btn" id="tutBtn" type="button" style="margin:8px 0">Show the tour again</button>
     <p class="note">${esc(notes)}</p></div>`;
 }
@@ -870,11 +903,12 @@ function openMission(mid) {
 
 // ================= LEARN phase =================
 let LS = null;
-function startLearn(ch, mid) { speechCh = ch; LS = { ch, mid, i: 0 }; R = null; show("game"); setCombo(0); setMute(); learnStep(); }
+function startLearn(ch, mid, i) { speechCh = ch; LS = { ch, mid, i: i || 0 }; R = null; show("game"); setCombo(0); setMute(); learnStep(); }
 function learnStep() {
   stopSpeak();
   const m = LS.ch.mById[LS.mid], st = m.steps[LS.i];
   if (!st) { P.learned[sk(LS.ch.id, LS.mid)] = true; save(); return startChallenge(LS.ch, LS.mid); }
+  saveSpot();
   setProg(LS.i / m.steps.length);
   const last = LS.i === m.steps.length - 1, head = `<div class="phase">${LS.mid === "exam" ? "Final test" : "Lesson"} · ${esc(m.theme)}</div>`;
   let html = "", say = "";
@@ -966,7 +1000,7 @@ function startChallenge(ch, mid, list) {
   R = { ch, mid, items: ids.filter(id => byId[id]).map(id => ({ id, retry: false })), i: 0, right: 0, total: 0, xp: 0, missed: [], combo: 0, best: 0, rank0: rankOf(P.xp)[0] };
   show("game"); setMute(); setCombo(0); nextQ();
 }
-function nextQ() { if (R.i >= R.items.length) return finish(); setProg(R.i / R.items.length); render(byId[R.items[R.i].id]); }
+function nextQ() { if (R.i >= R.items.length) return finish(); setProg(R.i / R.items.length); saveSpot(); render(byId[R.items[R.i].id]); }
 function record(q, correct, gain) {
   const it = R.items[R.i], c = P.cards[q.id] || { box: 0, due: 0, n: 0, ok: 0 };
   c.n++; if (correct) c.ok++;
@@ -1102,6 +1136,7 @@ const PRAISE = ["Correct!", "Nice one!", "Spot on!", "Brilliant!", "You got it!"
 function verdict(q, ok, info) {
   stopSpeak();
   const { g, mult } = record(q, ok, info.gain);
+  saveSpot(true);
   ["#check", "#idk", "#micBtn"].forEach(s => $(s)?.remove());
   document.querySelectorAll("#stage textarea, #stage input.gap").forEach(x => x.readOnly = true);
   document.querySelectorAll(".seg button, #ord button").forEach(x => x.disabled = true);
@@ -1133,6 +1168,8 @@ function verdict(q, ok, info) {
 }
 function finish() {
   stopSpeak(); setProg(1); setCombo(0);
+  // The run is over: after a reload, go back to the chapter's journey map (or the museum after a review).
+  try { localStorage.setItem(SPOT_KEY, JSON.stringify({ at: Date.now(), view: R.ch ? "chapter" : "library", sid: R.ch ? R.ch.subject : cur.sid, cid: R.ch ? R.ch.id : cur.cid })); } catch (e) {}
   const ch = R.ch, isM = !!(ch && ch.mById[R.mid]), pct = R.total ? Math.round(R.right / R.total * 100) : 0, stars = pct >= 90 ? 3 : pct >= 70 ? 2 : pct >= 50 ? 1 : 0;
   const key = isM ? sk(ch.id, R.mid) : "", prev = isM ? P.stars[key] || 0 : 0, newArt = isM && stars >= 1 && prev === 0, m = isM ? ch.mById[R.mid] : null;
   if (isM && stars > prev) P.stars[key] = stars;
@@ -1227,7 +1264,9 @@ document.addEventListener("keydown", e => {
 });
 
 renderHome();
-setTimeout(() => { if (!P.tutDone && tourI < 0 && cur.view === "library" && $("#home").style.display !== "none") startTour(); }, 1500);
+tryResume(false);
+setTimeout(() => { if (!P.tutDone && !pendingSpot && tourI < 0 && cur.view === "library" && $("#home").style.display !== "none") startTour(); }, 1500);
+setTimeout(() => tryResume(true), 12000);
 const homeTimer = setInterval(() => { if ($("#home").style.display !== "none" && !$("#modal").classList.contains("on") && cur.view !== "add" && tourI < 0) renderHome(); }, 60e3);
 }
 </script>
