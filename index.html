@@ -355,15 +355,28 @@ async function removeSubject(sid) { delete LIB.subjects[sid]; if (db) await db.c
 const slug = s => (s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30) || "x") + "-" + Date.now().toString(36);
 
 // ================= voice out / in =================
-let speakingBtn = null;
+let speakingBtn = null, speakToken = 0;
+const STOPI = '<svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>';
+// Mark a speaker button as playing (stop icon) or idle (speaker icon).
+function sayState(btn, playing) {
+  if (!btn) return;
+  if (!btn.dataset.label) btn.dataset.label = btn.getAttribute("aria-label") || "Read aloud";
+  btn.classList.toggle("on", playing);
+  btn.innerHTML = playing ? STOPI : SPK;
+  btn.setAttribute("aria-label", playing ? "Stop reading" : btn.dataset.label);
+  btn.title = playing ? "Stop reading" : btn.dataset.label;
+}
+// Speaker buttons are play/stop toggles: pressing the one that is reading stops it.
 function speak(text, btn) {
+  if (btn && speakingBtn === btn) { stopSpeak(); return; }
   stopSpeak();
-  if (btn) { btn.classList.add("on"); speakingBtn = btn; }
-  const done = () => { if (speakingBtn) speakingBtn.classList.remove("on"); speakingBtn = null; };
+  const token = ++speakToken;
+  if (btn) { speakingBtn = btn; sayState(btn, true); }
+  const done = () => { if (token !== speakToken) return; sayState(speakingBtn, false); speakingBtn = null; };
   if (tts) { tts.speak(String(text).slice(0, 1900)).then(done, done); return; }
   if ("speechSynthesis" in window) { const u = new SpeechSynthesisUtterance(text); u.onend = u.onerror = done; speechSynthesis.speak(u); } else done();
 }
-function stopSpeak() { try { tts ? tts.stop() : speechSynthesis.cancel(); } catch (e) {} if (speakingBtn) speakingBtn.classList.remove("on"); speakingBtn = null; }
+function stopSpeak() { speakToken++; try { tts ? tts.stop() : speechSynthesis.cancel(); } catch (e) {} sayState(speakingBtn, false); speakingBtn = null; }
 const SPK = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12"/></svg>';
 const MIC = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
 const NOTE = on => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>${on ? "" : '<path d="M3 3l18 18" stroke="#e5484d"/>'}</svg>`;
