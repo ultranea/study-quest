@@ -141,7 +141,7 @@ input.gap{display:inline-block;width:auto;min-width:7em;max-width:100%;padding:5
 .maplabel{position:absolute;left:10px;bottom:10px;right:64px;background:var(--card);border-radius:10px;padding:6px 12px;font-size:15px;font-weight:700;z-index:2}
 .actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px;align-items:center}
 .status{color:var(--mute);font-size:15px}
-.say{width:44px;height:44px;border-radius:50%;border:2px solid var(--line);background:var(--card);display:grid;place-items:center;flex:none}
+.say{min-height:44px;padding:0 14px 0 11px;border-radius:22px;border:2px solid var(--line);background:var(--card);display:inline-flex;align-items:center;gap:6px;flex:none;font-weight:800;font-size:15px}.say .icon{width:16px;height:16px}
 .say.on{background:var(--sea);border-color:var(--sea);color:#fff}
 .fb{position:sticky;bottom:0;margin:18px -2px 0;border-radius:20px;padding:16px 18px;display:none;z-index:4;animation:up .25s}
 @keyframes up{from{transform:translateY(30px);opacity:0}}
@@ -221,7 +221,7 @@ input.gap{display:inline-block;width:auto;min-width:7em;max-width:100%;padding:5
 .gv-tiles{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}.gv-tiles span{color:#fff;font-weight:800;padding:10px 14px;border-radius:12px}
 .gv-layers{width:100%;border-radius:14px;overflow:hidden}.gv-layers div{padding:12px 16px}.gv-layers h4{margin:0;font:600 18px Fredoka}.gv-layers p{margin:4px 0 0;font-weight:700}
 .gv-layers .top{background:#cfeefa;color:#0a3a55}.gv-layers .bot{background:#1d6fa0;color:#fff;padding-bottom:22px}
-.gv-term{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:6px}.gv-term b{font:700 30px Fredoka;color:var(--sea);background:var(--card);border-radius:12px;padding:4px 16px}
+.gv-term{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:6px}.gv-term b{font:700 30px Fredoka;color:light-dark(var(--sea),#7fe0da);background:var(--card);border-radius:12px;padding:4px 16px}
 .gv-formula{display:flex;flex-direction:column;align-items:center;gap:6px}.gv-formula b{font:700 clamp(28px,6vw,44px) Fredoka;letter-spacing:.02em}.gv-formula span{font-weight:600}.gv-formula em{font-weight:800;color:var(--coral);font-style:normal}
 .gv-steps{margin:0;padding-left:26px;width:100%;max-width:560px;font-weight:700}.gv-steps li{margin:6px 0}
 .gv-map{width:100%}.gv-map .fig{height:260px}
@@ -358,13 +358,14 @@ const slug = s => (s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").repl
 
 // ================= voice out / in =================
 let speakingBtn = null, speakToken = 0;
-const STOPI = '<svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>';
+const STOPI = '<svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg><span>Stop</span>';
+const LISTEN = '<svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg><span>Listen</span>';
 // Mark a speaker button as playing (stop icon) or idle (speaker icon).
 function sayState(btn, playing) {
   if (!btn) return;
   if (!btn.dataset.label) btn.dataset.label = btn.getAttribute("aria-label") || "Read aloud";
   btn.classList.toggle("on", playing);
-  btn.innerHTML = playing ? STOPI : SPK;
+  btn.innerHTML = playing ? STOPI : LISTEN;
   btn.setAttribute("aria-label", playing ? "Stop reading" : btn.dataset.label);
   btn.title = playing ? "Stop reading" : btn.dataset.label;
 }
@@ -835,7 +836,7 @@ function learnStep() {
   if (st.k === "worked") { html = `<div class="card"><h2>${esc(st.title)}</h2><p class="q" style="margin-top:6px">${esc(st.problem)}</p><p class="note">Think about the first step yourself, then reveal it.</p><div class="worked"><ol id="wk"></ol><p id="wa" hidden><b>Answer: ${esc(st.answer)}</b></p></div><div class="actions"><button class="btn sun" id="wNext">Reveal step 1</button></div></div>`; say = st.title + ". " + st.problem; }
   if (st.k === "tour") { html = `<div class="card"><p class="q">Mira's map tour</p>${mapHTML("")}<div class="actions"><button class="btn" id="tPrev">Back</button><button class="btn sun" id="tNext">Next stop</button><span class="status" id="tCount"></span></div></div>`; }
   const interactive = ["predict", "chips", "tapall", "chain", "tour", "worked"].includes(st.k), checkable = ["predict", "chips", "tapall", "chain"].includes(st.k);
-  $("#stage").innerHTML = head + html + `<div class="actions">${checkable ? `<button class="btn go" id="lCheck">Check</button>` : ""}<button class="btn ${interactive ? "" : "go"}" id="lNext" ${interactive ? "hidden" : ""}>${last ? (LS.mid === "exam" ? "Start the test" : "Start the challenge") : "Continue"}</button><button class="say" id="lSay" aria-label="Read aloud">${SPK}</button></div>`;
+  $("#stage").innerHTML = head + html + `<div class="actions">${checkable ? `<button class="btn go" id="lCheck">Check</button>` : ""}<button class="btn ${interactive ? "" : "go"}" id="lNext" ${interactive ? "hidden" : ""}>${last ? (LS.mid === "exam" ? "Start the test" : "Start the challenge") : "Continue"}</button><button class="say" id="lSay" aria-label="Read aloud">${LISTEN}</button></div>`;
   wireVisMaps($("#stage"));
   const next = () => { SFX.whoosh(); LS.i++; learnStep(); };
   $("#lNext").onclick = next;
@@ -945,7 +946,7 @@ function render(q) {
   const phase = R.mid === "exam" ? "Museum Board" : R.mid === "review" ? `Daily expedition · ${esc(qch.title)}` : "Challenge · " + esc(m.theme);
   $("#stage").innerHTML = `<div class="phase">${phase}</div>${boss}<div class="card">
     <span class="kind" style="background:${m.ink}">${KIND[q.t]}${it.retry ? " · second chance" : ""}</span>
-    <div class="row" style="justify-content:space-between;align-items:flex-start;flex-wrap:nowrap;gap:12px"><p class="q">${esc(q.q)}</p><button class="say" id="sayQ" aria-label="Read question aloud">${SPK}</button></div>
+    <div class="row" style="justify-content:space-between;align-items:flex-start;flex-wrap:nowrap;gap:12px"><p class="q">${esc(q.q)}</p><button class="say" id="sayQ" aria-label="Read question aloud">${LISTEN}</button></div>
     ${body}
     <div class="actions">${canMic ? `<button class="btn mic" id="micBtn" type="button">${MIC}<span> Speak</span></button>` : ""}${q.t !== "map" ? `<button class="btn go" id="check" type="button">Check</button>` : ""}<button class="btn ghost" id="idk" type="button">I don't know</button><span class="status" id="status"></span></div>
     <div class="fb" id="fb"></div></div>`;
@@ -1057,7 +1058,7 @@ function verdict(q, ok, info) {
   if (q.t === "map" && info.idk && R.mapReveal) R.mapReveal();
   const answer = info.show || q.show || "", praise = R.combo >= 3 ? `On fire! ${R.combo} in a row!` : PRAISE[Math.floor(Math.random() * PRAISE.length)];
   const title = ok ? (q.t === "explain" ? "Well explained · " + info.score : praise) : info.idk ? "Here's the answer" : (q.t === "explain" ? "Not complete yet · " + info.score : "Not quite");
-  let html = `<h3><span>${esc(title)}</span><button class="say" id="sayF" aria-label="Read feedback aloud">${SPK}</button></h3>`;
+  let html = `<h3><span>${esc(title)}</span><button class="say" id="sayF" aria-label="Read feedback aloud">${LISTEN}</button></h3>`;
   if (info.claude) html += `<p>${esc(info.claude)}</p>`;
   if (info.fbText) html += `<p>${esc(info.fbText)}</p>`;
   if (q.t === "list" && !ok && info.count !== undefined && !info.idk) html += `<p>You named ${info.count} of the ${q.need} needed.</p>`;
