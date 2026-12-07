@@ -86,7 +86,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px soli
 .bar i::after{content:"";position:absolute;left:8px;right:8px;top:3px;height:4px;border-radius:4px;background:rgba(255,255,255,.35)}
 .combo{font:700 17px Fredoka;color:var(--coral);min-width:64px;text-align:right;transition:transform .2s}
 .combo.bump{transform:scale(1.4)}
-.mute{width:44px;height:44px;border-radius:12px;border:2px solid var(--line);background:var(--card);display:grid;place-items:center}
+.mute{width:44px;height:44px;border-radius:12px;border:2px solid var(--line);background:var(--card);display:grid;place-items:center;flex:none}.mute[aria-pressed=true]{color:var(--bad)}
+.voicebtn{border:0;color:#fff;cursor:pointer;min-height:40px}.voicebtn[aria-pressed=true]{background:rgba(255,255,255,.28)}
 .phase{display:inline-flex;gap:8px;align-items:center;font:600 15px Fredoka;color:var(--sea);margin:6px 0 10px}
 :root[data-theme=dark] .phase{color:#6fd3cf}@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .phase{color:#6fd3cf}}
 .guide{display:flex;gap:14px;align-items:flex-end;margin:20px 0}
@@ -255,6 +256,7 @@ body.touring{padding-bottom:75vh}#tour{position:fixed;inset:0;z-index:40;display
         <span class="pill" title="Day streak"><svg class="icon" viewBox="0 0 24 24" fill="#ff9f43"><path d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-6 0 2 1 3 2 3 0-4-1-6 1-9z"/></svg><b id="hStreak">0</b></span>
         <span class="pill" title="Experience points"><svg class="icon" viewBox="0 0 24 24" fill="#ffc93c"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg><b id="hXp">0</b> XP</span>
         <span class="pill" title="Stars"><svg class="icon" viewBox="0 0 24 24" fill="#ffc93c"><path d="m12 2 3 7 7 .6-5.3 4.7 1.6 7.2L12 17.8 5.7 21.5l1.6-7.2L2 9.6 9 9z"/></svg><b id="hStars">0</b></span>
+        <button class="pill voicebtn" id="hVoice" type="button"></button>
       </div>
     </div>
     <div class="rank"><span id="rankName">Rank: Tourist</span><div class="rb"><i id="rankBar" style="width:0"></i></div><span id="rankNext"></span></div>
@@ -267,7 +269,8 @@ body.touring{padding-bottom:75vh}#tour{position:fixed;inset:0;z-index:40;display
     <button class="btn ghost" id="quit" aria-label="Back" style="padding:8px 12px">✕</button>
     <div class="bar"><i id="prog" style="width:0"></i></div>
     <span class="combo" id="combo"></span>
-    <button class="mute" id="muteBtn" aria-label="Sound on or off"></button>
+    <button class="mute" id="voiceBtn" type="button"></button>
+    <button class="mute" id="muteBtn" type="button" aria-label="Sound effects on or off" title="Sound effects"></button>
   </div>
   <div id="stage"></div>
 </main>
@@ -499,7 +502,21 @@ function show(id) { $("#home").style.display = id === "home" ? "block" : "none";
 function go(view, sid, cid) { stopSpeak(); if (micOn) dict.stop().catch(() => {}); R = null; LS = null; cur = { view, sid: sid ?? cur.sid, cid: cid ?? cur.cid }; show("home"); renderHome(); }
 function refresh() { if ($("#home").style.display !== "none" && cur.view !== "add") renderHome(); else if (cur.view === "add") renderHud(); }
 $("#quit").onclick = () => { if (R && R.mid === "review") go("library"); else go("chapter"); };
-const setMute = () => { $("#muteBtn").innerHTML = NOTE(P.opt.sfx); };
+const VOICE = on => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/>${on ? '<path d="M16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12"/>' : '<path d="M16 9l6 6M22 9l-6 6"/>'}</svg>`;
+const voiceOn = () => P.opt.narr || P.opt.speak;
+// One switch for Mira's voice (lesson narration, the tour and spoken feedback). Sound effects keep their own button.
+function setVoiceButtons() {
+  const on = voiceOn(), label = on ? "Mute Mira's voice" : "Turn Mira's voice on";
+  for (const id of ["#voiceBtn", "#hVoice", "#tVoice"]) { const b = $(id); if (!b) continue; b.innerHTML = VOICE(on) + (id === "#hVoice" ? `<span>${on ? "Voice on" : "Voice off"}</span>` : ""); b.setAttribute("aria-label", label); b.title = label; b.setAttribute("aria-pressed", String(!on)); }
+}
+function toggleVoice() {
+  if (voiceOn()) { P.opt.voicePrev = { narr: P.opt.narr, speak: P.opt.speak }; P.opt.narr = false; P.opt.speak = false; stopSpeak(); }
+  else { const pv = P.opt.voicePrev || {}; P.opt.narr = pv.narr ?? true; P.opt.speak = pv.speak ?? true; if (!P.opt.narr && !P.opt.speak) P.opt.narr = P.opt.speak = true; }
+  save(); setVoiceButtons(); SFX.tap();
+  const n = $("#oNarr"), f = $("#oSpeak"); if (n) n.checked = P.opt.narr; if (f) f.checked = P.opt.speak;
+}
+for (const id of ["#voiceBtn", "#hVoice"]) $(id).onclick = toggleVoice;
+const setMute = () => { $("#muteBtn").innerHTML = NOTE(P.opt.sfx); setVoiceButtons(); };
 $("#muteBtn").onclick = () => { P.opt.sfx = !P.opt.sfx; save(); setMute(); SFX.tap(); };
 function setProg(f) { $("#prog").style.width = Math.round(f * 100) + "%"; }
 function setCombo(c) { const el = $("#combo"); el.textContent = c >= 2 ? `×${c} combo` : ""; el.classList.remove("bump"); if (c >= 2) { void el.offsetWidth; el.classList.add("bump"); setTimeout(() => el.classList.remove("bump"), 200); } }
@@ -538,8 +555,10 @@ function renderHome() {
   renderHud();
 }
 function dailyPanel() {
-  const due = dueList(), cards = Object.values(P.cards), soon = cards.length ? Math.min(...cards.map(c => c.due)) : 0, mins = Math.ceil((soon - Date.now()) / 60e3);
-  const txt = due.length ? `${due.length} fact${due.length > 1 ? "s are" : " is"} about to slip away, from all your subjects. Catch them now and they'll stay much longer.` : cards.length ? (mins < 60 ? `All caught up for now. Missed facts come back in ${mins} minute${mins > 1 ? "s" : ""}.` : "All caught up! Come back tomorrow: facts return just before you'd forget them.") : "Finish your first mission and Mira will bring facts back here, just before you'd forget them.";
+  // Only count cards whose question still exists (a deleted chapter leaves old cards behind) and that are due later.
+  const now = Date.now(), due = dueList(), cards = Object.entries(P.cards).filter(([id]) => byId[id]).map(([, c]) => c);
+  const later = cards.map(c => c.due).filter(d => d > now), mins = later.length ? Math.max(1, Math.ceil((Math.min(...later) - now) / 60e3)) : Infinity;
+  const txt = due.length ? `${due.length} fact${due.length > 1 ? "s are" : " is"} about to slip away, from all your subjects. Catch them now and they'll stay much longer.` : cards.length ? (mins < 60 ? `All caught up for now. Missed facts come back in ${mins} minute${mins === 1 ? "" : "s"}.` : "All caught up! Come back tomorrow: facts return just before you'd forget them.") : "Finish your first mission and Mira will bring facts back here, just before you'd forget them.";
   return `<div class="panel daily"><h2>Daily expedition${due.length ? ": " + due.length + " to review" : ""}</h2><p>${esc(txt)}</p><button class="btn sun" id="dBtn" ${due.length ? "" : "disabled"}>Start</button></div>`;
 }
 function wireDaily() { const b = $("#dBtn"); if (b) b.onclick = () => { const d = dueList(); if (d.length) startChallenge(null, "review", d.slice(0, 15)); }; }
@@ -553,8 +572,8 @@ function settingsPanel() {
     <p class="note">${esc(notes)}</p></div>`;
 }
 function wireSettings() {
-  $("#oNarr").onchange = e => { P.opt.narr = e.target.checked; save(); };
-  $("#oSpeak").onchange = e => { P.opt.speak = e.target.checked; save(); };
+  $("#oNarr").onchange = e => { P.opt.narr = e.target.checked; if (!e.target.checked) stopSpeak(); save(); setVoiceButtons(); };
+  $("#oSpeak").onchange = e => { P.opt.speak = e.target.checked; if (!e.target.checked) stopSpeak(); save(); setVoiceButtons(); };
   $("#oSfx").onchange = e => { P.opt.sfx = e.target.checked; save(); SFX.tap(); };
   $("#tutBtn").onclick = () => startTour();
 }
@@ -1024,9 +1043,10 @@ function tourShow() {
   if (tourEl) tourEl.scrollIntoView({ block: "center" });
   const tips = st.tips ? `<ul>${st.tips.map(t => `<li>${esc(t)}</li>`).join("")}</ul>` : "";
   $("#tourCard").innerHTML = `<div class="row" style="flex-wrap:nowrap;align-items:flex-start;gap:12px">${miraSVG(54)}<div><h3>${esc(st.title)}</h3><p>${esc(st.text)}</p>${tips}</div></div>
-    <div class="tour-foot"><span class="note">${tourI + 1} of ${TOUR.length}</span><div class="row">
+    <div class="tour-foot"><span class="row" style="gap:10px"><button class="mute" id="tVoice" type="button"></button><span class="note">${tourI + 1} of ${TOUR.length}</span></span><div class="row">
     ${st.final ? `<button class="btn ghost" id="tSkip">Finish</button><button class="btn go" id="tPlay">Play the free example</button>` : `<button class="btn ghost" id="tSkip">Skip tour</button>${tourI ? `<button class="btn" id="tBack">Back</button>` : ""}<button class="btn go" id="tNext">${tourI ? "Next" : "Show me"}</button>`}</div></div>`;
   $("#tSkip").onclick = () => endTour(false);
+  $("#tVoice").onclick = toggleVoice; setVoiceButtons();
   if ($("#tBack")) $("#tBack").onclick = () => { tourI--; SFX.tap(); tourShow(); };
   if ($("#tNext")) $("#tNext").onclick = () => { tourI++; SFX.tap(); tourShow(); };
   if ($("#tPlay")) $("#tPlay").onclick = () => endTour(true);
