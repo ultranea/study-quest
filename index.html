@@ -230,10 +230,18 @@ input.gap{display:inline-block;width:auto;min-width:7em;max-width:100%;padding:5
 .match button.sel{border-color:var(--sea);box-shadow:0 0 0 3px var(--sea) inset}
 .match button.good{background:var(--okbg);border-color:var(--ok)}.match button.wrong{background:var(--badbg);border-color:var(--bad)}
 .match .tag{display:inline-block;width:22px;height:22px;border-radius:50%;margin-right:8px;vertical-align:-5px;color:#fff;font-size:13px;text-align:center;line-height:22px}
+body.touring{padding-bottom:75vh}#tour{position:fixed;inset:0;z-index:40;display:none}#tour.on{display:block}
+.tour-hole{position:fixed;border-radius:20px;box-shadow:0 0 0 200vmax rgba(5,20,22,.62);outline:3px solid var(--sun);pointer-events:none;transition:all .35s}
+.tour-card{position:fixed;background:var(--card);color:var(--ink);border-radius:22px;padding:18px 20px;box-shadow:0 12px 40px rgba(0,0,0,.35);transition:top .35s,left .35s}
+.tour-card h3{font-size:21px;margin:2px 0 6px}.tour-card p{margin:0}.tour-card ul{margin:8px 0 0;padding-left:20px;columns:2 220px;column-gap:24px}.tour-card li{break-inside:avoid}.tour-card li{margin:3px 0}
+.tour-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:14px;flex-wrap:wrap}
+.freetag{display:inline-block;margin-left:6px;font-size:12px;font-weight:800;background:var(--sun);color:#3b2b00;border-radius:10px;padding:1px 8px;vertical-align:2px}
+@media(prefers-reduced-motion:reduce){.tour-hole,.tour-card{transition:none}}
 </style>
 
 <script src="geo.js"></script>
 <script src="visuals.js"></script>
+<script src="example.js"></script>
 <script src="builder.js"></script>
 </head>
 <body>
@@ -264,22 +272,16 @@ input.gap{display:inline-block;width:auto;min-width:7em;max-width:100%;padding:5
   <div id="stage"></div>
 </main>
 <div class="modal" id="modal"><div class="sheet" id="sheet"></div></div>
+<div id="tour" role="dialog" aria-modal="true" aria-label="Guided tour"><div class="tour-hole" id="tourHole"></div><div class="tour-card" id="tourCard"></div></div>
 
 <script>
 {
 // ================= data: subjects and chapters =================
-const BUILTIN_SUBJECT = { id: "geography", name: "Geography", color: "#0f6b6e", builtin: true };
-function builtinChapter() {
-  const L = window.LESSON, LE = window.LEARN;
-  const missions = L.stations.map(s => ({ id: s.id, name: s.name, page: s.page, ink: s.ink, theme: LE[s.id].mission, artefact: LE[s.id].artefact, steps: LE[s.id].steps, art: ART[s.id] }));
-  missions.push({ id: "exam", name: "Final test", page: "All missions", ink: "#e0a100", theme: LE.exam.mission, artefact: LE.exam.artefact, steps: LE.exam.steps, art: ART.exam });
-  return { id: "geo-2-3", subject: "geography", title: "2.3 Culture", pages: "pp. 80–81", goals: Object.entries(L.goals).map(([id, text]) => ({ id, text })), missions, questions: L.questions, builtin: true, createdAt: 0 };
-}
 const SWATCH = ["#0f6b6e", "#1f5fbf", "#b3261e", "#7a3db8", "#b26a00", "#0d7a5f", "#c2185b", "#37474f"];
-// The built-in sample chapter is optional: it loads only when questions.js is present.
-const HAS_BUILTIN = !!(window.LESSON && window.LEARN);
-const builtinSubjects = () => HAS_BUILTIN ? { geography: BUILTIN_SUBJECT } : {};
-const BUILTIN_CH = HAS_BUILTIN ? builtinChapter() : null;
+// The free example chapter (example.js): original content, always available, no licensing issues.
+const BUILTIN_SUBJECT = window.EXAMPLE ? window.EXAMPLE.subject : null;
+const BUILTIN_CH = window.EXAMPLE ? window.EXAMPLE.chapter : null;
+const builtinSubjects = () => BUILTIN_SUBJECT ? { [BUILTIN_SUBJECT.id]: BUILTIN_SUBJECT } : {};
 const builtinChapters = () => BUILTIN_CH ? { [BUILTIN_CH.id]: BUILTIN_CH } : {};
 let LIB = { subjects: builtinSubjects(), chapters: builtinChapters() };
 let byId = {};
@@ -547,17 +549,19 @@ function settingsPanel() {
     <label class="toggle"><input type="checkbox" id="oNarr" ${P.opt.narr ? "checked" : ""}> Mira reads lessons aloud</label>
     <label class="toggle"><input type="checkbox" id="oSpeak" ${P.opt.speak ? "checked" : ""}> Read feedback aloud</label>
     <label class="toggle"><input type="checkbox" id="oSfx" ${P.opt.sfx ? "checked" : ""}> Sound effects</label>
+    <button class="btn" id="tutBtn" type="button" style="margin:8px 0">Show the tour again</button>
     <p class="note">${esc(notes)}</p></div>`;
 }
 function wireSettings() {
   $("#oNarr").onchange = e => { P.opt.narr = e.target.checked; save(); };
   $("#oSpeak").onchange = e => { P.opt.speak = e.target.checked; save(); };
   $("#oSfx").onchange = e => { P.opt.sfx = e.target.checked; save(); SFX.tap(); };
+  $("#tutBtn").onclick = () => startTour();
 }
 function viewLibrary() {
   $("#view").innerHTML = `<div class="lib"><div><h2 class="title2">Museum wings</h2>${subjects().length ? "" : `<div class="guide">${miraSVG()}<div class="bubble">Welcome! The museum is still empty. Create your first subject, then add a chapter by uploading photos of your book pages.</div></div>`}<div class="wings">${subjects().map(s => {
       const chs = subjChapters(s.id), st = chs.reduce((a, c) => a + chStars(c), 0), max = chs.reduce((a, c) => a + c.missions.length * 3, 0);
-      return `<button class="wing" data-s="${esc(s.id)}"><div class="band" style="background:${s.color}">${esc(s.name)}</div><div class="body"><b>${chs.length} chapter${chs.length === 1 ? "" : "s"}</b><small>${st} of ${max} stars</small><div class="meter"><i style="width:${max ? Math.round(st / max * 100) : 0}%;background:${s.color}"></i></div></div></button>`;
+      return `<button class="wing" data-s="${esc(s.id)}"><div class="band" style="background:${s.color}">${esc(s.name)}</div><div class="body"><b>${chs.length} chapter${chs.length === 1 ? "" : "s"}${s.builtin ? ` <span class="freetag">Free example</span>` : ""}</b><small>${st} of ${max} stars</small><div class="meter"><i style="width:${max ? Math.round(st / max * 100) : 0}%;background:${s.color}"></i></div></div></button>`;
     }).join("")}<button class="wing add" id="newSub"><span class="plus">+</span>New subject</button></div></div>
     <div class="side">${dailyPanel()}${settingsPanel()}</div></div>`;
   $("#view").querySelectorAll(".wing[data-s]").forEach(b => b.onclick = () => { SFX.tap(); go("subject", b.dataset.s); });
@@ -996,8 +1000,74 @@ function finish() {
   if (P.opt.speak) setTimeout(() => speak(`${head} ${pct} percent right. ${stars ? stars + " star" + (stars > 1 ? "s" : "") + "." : ""} ${newArt ? "The " + m.artefact + " is now in your museum." : ""} ${ranked ? "Rank up! You are now " + r1 + "." : ""}`), 1500);
 }
 
+// ================= first-time tour =================
+const TOUR = [
+  { view: "library", title: "Welcome to Study Quest!", text: "I'm Mira, curator of the Museum of Everything. Here you turn your textbook into a game: a short lesson first, then a challenge. Let me show you around. It takes one minute." },
+  { view: "library", target: ".wing[data-s='example-science']", title: "Try the free example", text: "The Science wing has a ready-made chapter about our Solar System. Play it any time to see how lessons, challenges, stars and exhibits work." },
+  { view: "library", target: "#newSub", title: "Add your own subjects", text: "Make a wing for each school subject: History, Maths, Biology, French… Each wing holds the chapters you add from your own book." },
+  { view: "add", target: "#aSub", title: "Step 1 · Choose the subject", text: "When you add a chapter, pick the subject it belongs to, or create a new one right here. You can also give the chapter a name, or let Claude use the book's title." },
+  { view: "add", target: "#drop", title: "Step 2 · Upload photos of your book", text: "Choose or drop photos or scans of ONE section of your book, in page order.", tips: ["Lay the book flat in good light, with no shadows or glare", "Fit the whole page in the photo, text sharp and straight", "2 to 10 pages per chapter works best", "Your own notes in the margins are ignored"] },
+  { view: "add", target: "#aBuild", title: "Step 3 · Let Claude build it", text: "Press Build and Claude reads your pages, splits them into missions, and writes a lesson and a challenge for each. It takes a few minutes: keep the page open. Then press Play!" },
+  { view: "library", target: ".daily", title: "Come back every day", text: "Questions you miss come back here, just before you'd forget them. A few minutes a day keeps everything fresh, across all your subjects." },
+  { view: "library", target: "#tutBtn", title: "You're ready!", text: "You can replay this tour here in Settings. Shall we start with the free example?", final: true }
+];
+let tourI = -1, tourEl = null;
+function startTour() { closeModal(); document.body.classList.add("touring"); tourI = 0; $("#tour").classList.add("on"); tourShow(); }
+function tourView(v) {
+  if (v === "add") { if (cur.view !== "add") { addState = null; go("add", BUILTIN_SUBJECT ? BUILTIN_SUBJECT.id : "__new"); } }
+  else if (cur.view !== v) { addState = null; go(v); }
+}
+function tourShow() {
+  const st = TOUR[tourI]; tourView(st.view);
+  tourEl = st.target ? document.querySelector(st.target) : null;
+  tourPlace.moved = false;
+  if (tourEl) tourEl.scrollIntoView({ block: "center" });
+  const tips = st.tips ? `<ul>${st.tips.map(t => `<li>${esc(t)}</li>`).join("")}</ul>` : "";
+  $("#tourCard").innerHTML = `<div class="row" style="flex-wrap:nowrap;align-items:flex-start;gap:12px">${miraSVG(54)}<div><h3>${esc(st.title)}</h3><p>${esc(st.text)}</p>${tips}</div></div>
+    <div class="tour-foot"><span class="note">${tourI + 1} of ${TOUR.length}</span><div class="row">
+    ${st.final ? `<button class="btn ghost" id="tSkip">Finish</button><button class="btn go" id="tPlay">Play the free example</button>` : `<button class="btn ghost" id="tSkip">Skip tour</button>${tourI ? `<button class="btn" id="tBack">Back</button>` : ""}<button class="btn go" id="tNext">${tourI ? "Next" : "Show me"}</button>`}</div></div>`;
+  $("#tSkip").onclick = () => endTour(false);
+  if ($("#tBack")) $("#tBack").onclick = () => { tourI--; SFX.tap(); tourShow(); };
+  if ($("#tNext")) $("#tNext").onclick = () => { tourI++; SFX.tap(); tourShow(); };
+  if ($("#tPlay")) $("#tPlay").onclick = () => endTour(true);
+  requestAnimationFrame(tourPlace);
+  ($("#tNext") || $("#tPlay")).focus({ preventScroll: true });
+  if (P.opt.narr) speak(st.title + ". " + st.text + (st.tips ? " " + st.tips.join(". ") + "." : ""));
+}
+function tourPlace() {
+  if (tourI < 0) return;
+  const hole = $("#tourHole"), card = $("#tourCard"), vw = innerWidth, vh = innerHeight, cw = Math.min(TOUR[tourI].tips ? 580 : 400, vw - 24);
+  card.style.width = cw + "px";
+  const ch = card.offsetHeight;
+  if (!tourEl || !tourEl.isConnected) { hole.style.cssText = `left:${vw / 2}px;top:${vh / 2}px;width:0;height:0`; card.style.left = (vw - cw) / 2 + "px"; card.style.top = Math.max(12, (vh - ch) / 2) + "px"; return; }
+  let r = tourEl.getBoundingClientRect(); const pad = 8;
+  if (r.bottom + pad + 14 + ch > vh - 12 && r.top - pad - 14 - ch < 12 && !tourPlace.moved) {
+    tourPlace.moved = true; window.scrollBy(0, r.top - 70); r = tourEl.getBoundingClientRect();
+  }
+  hole.style.cssText = `left:${r.left - pad}px;top:${r.top - pad}px;width:${r.width + pad * 2}px;height:${r.height + pad * 2}px`;
+  let top = r.bottom + pad + 14;
+  if (top + ch > vh - 12) top = r.top - pad - 14 - ch;
+  if (top < 12) top = Math.max(12, vh - ch - 12);
+  card.style.top = top + "px";
+  card.style.left = Math.min(Math.max(12, r.left + r.width / 2 - cw / 2), vw - cw - 12) + "px";
+}
+function endTour(play) {
+  stopSpeak(); tourI = -1; tourEl = null; $("#tour").classList.remove("on"); document.body.classList.remove("touring");
+  P.tutDone = true; save(); addState = null;
+  if (play && BUILTIN_CH) go("chapter", BUILTIN_CH.subject, BUILTIN_CH.id); else go("library");
+}
+addEventListener("resize", () => tourPlace());
+addEventListener("scroll", () => tourPlace(), { passive: true });
+document.addEventListener("keydown", e => {
+  if (tourI < 0) return;
+  if (e.key === "Escape") { e.preventDefault(); endTour(false); }
+  else if (e.key === "ArrowRight" && $("#tNext")) $("#tNext").click();
+  else if (e.key === "ArrowLeft" && $("#tBack")) $("#tBack").click();
+});
+
 renderHome();
-const homeTimer = setInterval(() => { if ($("#home").style.display !== "none" && !$("#modal").classList.contains("on") && cur.view !== "add") renderHome(); }, 60e3);
+setTimeout(() => { if (!P.tutDone && tourI < 0 && cur.view === "library" && $("#home").style.display !== "none") startTour(); }, 1500);
+const homeTimer = setInterval(() => { if ($("#home").style.display !== "none" && !$("#modal").classList.contains("on") && cur.view !== "add" && tourI < 0) renderHome(); }, 60e3);
 }
 </script>
 </body>

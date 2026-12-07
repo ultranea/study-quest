@@ -26,7 +26,7 @@ const genArt = (ink, n) => `<path d="M20 86h60v9H20z" fill="#8a7b6b"/><path d="M
 const GCOL = ["#2f6fe4", "#21a35a", "#ff7a59", "#b05cff", "#0f6b6e", "#e0a100", "#e5484d", "#14a3c7"];
 const list = (a, n) => (Array.isArray(a) ? a : []).slice(0, n || 12);
 const GV = {
-  flow: v => `<div class="gv-flow">${list(v.items, 7).map((s, i) => `${i ? '<span class="gv-arr">→</span>' : ""}<span class="gv-box" style="background:${GCOL[i % 8]}">${esc(String(s).replace(/^→\s*/, ""))}</span>`).join("")}</div>`,
+  flow: v => `<div class="gv-flow">${list(v.items, 8).map((s, i) => `${i ? '<span class="gv-arr">→</span>' : ""}<span class="gv-box" style="background:${GCOL[i % 8]}">${esc(String(s).replace(/^→\s*/, ""))}</span>`).join("")}</div>`,
   cycle: v => `<div class="gv-cycle">${list(v.items, 8).map((s, i) => `<span class="gv-box" style="background:${GCOL[i % 8]}">${esc(s)}</span><span class="gv-arr">${i === list(v.items, 8).length - 1 ? "↺" : "→"}</span>`).join("")}</div>`,
   timeline: v => `<div class="gv-time">${list(v.items, 10).map((it, i) => `<div><b style="background:${GCOL[i % 8]}">${esc(it.label)}</b><span>${esc(it.text)}</span></div>`).join("")}</div>`,
   compare: v => `<div class="gv-cmp">${[v.left, v.right].map((s, i) => `<div style="border-color:${GCOL[i * 2]}"><h4 style="color:${GCOL[i * 2]}">${esc(s && s.title)}</h4><ul>${list(s && s.points, 6).map(p => `<li>${esc(p)}</li>`).join("")}</ul></div>`).join("")}</div>`,

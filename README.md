@@ -6,6 +6,11 @@ A study game that turns textbook chapters into short interactive lessons followe
 
 It runs as a [Claude artifact](https://claude.ai): Claude reads uploaded book pages, builds the lessons and questions, and grades open answers.
 
+## Free example and first-time tour
+
+- **Free example:** the Science wing comes with a ready-made chapter, *Our Solar System*: three missions and a final test. It was written for Study Quest from common scientific knowledge, with no textbook material, and is released under the same MIT License as the code. It lives in `example.js`, in the same format as the chapters Claude builds.
+- **First-time tour:** on the first visit Mira gives an 8-step guided tour. It points at the free example, shows how to create a subject, walks through the upload screen with tips for good photos, and explains the daily review. It runs once; **Show the tour again** in Settings replays it.
+
 ## How a chapter plays
 
 1. **Lesson first.** One idea per card, each with a picture, read aloud by Mira. Between cards come small interactive checks:
@@ -39,7 +44,8 @@ Every step and question Claude returns is checked and cleaned before the game us
 | --- | --- |
 | `index.html` | The app: library, subject wings, journey map, lesson and challenge engine, feedback, progress |
 | `builder.js` | Prompts and the page-to-chapter pipeline, plus validation of generated content |
-| `visuals.js` | Mira, exhibit drawings, the built-in lesson pictures and the generic visual blocks |
+| `visuals.js` | Mira, exhibit drawings and the generic visual blocks used on lesson cards |
+| `example.js` | The free example chapter, *Our Solar System* |
 | `geo.js` | Bundled map libraries: d3-array, d3-geo, topojson-client |
 | `countries-110m.json` | World country shapes for the map questions |
 
@@ -51,10 +57,6 @@ The page uses the Claude artifact runtime (`window.claude.use(...)`). Each featu
 - `db` + `user`: a shared library of subjects and chapters, and private progress per person. Without them, both are kept in `localStorage`.
 - `tts`: read-aloud. Without it, the browser's speech synthesis is used.
 - `dictation`: spoken answers. Without it, answers are typed.
-
-## Optional built-in chapter
-
-You can add a ready-made chapter that is always available by creating `questions.js` and loading it in `index.html` right after `visuals.js` (`<script src="questions.js"></script>`). It defines the chapter (`window.LESSON`, `window.LEARN` and `window.AFRICA`); see `builtinChapter()` in `index.html` for the format. This repository ships without one, so the museum starts empty. That file is listed in `.gitignore` because a chapter written from a textbook can contain copyrighted material.
 
 ## Licence
 
